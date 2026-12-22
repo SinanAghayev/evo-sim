@@ -284,8 +284,11 @@ def background_color(x: int):
 
 
 def child_color(color_1, color_2):
+    """A child takes one parent's color with a small drift.
+
+    Blending both parents would wash every color out to the same grey within a
+    few generations; inheriting one keeps family lines visible on screen.
+    """
     drift = constants.COLOR_DRIFT
-    return tuple(
-        max(0, min(230, (a + b) // 2 + random.randint(-drift, drift)))
-        for a, b in zip(color_1, color_2)
-    )
+    base = random.choice((color_1, color_2))
+    return tuple(max(0, min(230, v + random.randint(-drift, drift))) for v in base)

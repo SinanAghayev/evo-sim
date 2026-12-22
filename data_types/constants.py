@@ -11,7 +11,7 @@ SAFE_ZONE_X_MIN, SAFE_ZONE_X_MAX = 100, 150
 MUTATION_CHANCE_AT_BIRTH = 0.3  # chance that a newborn gets one mutated connection
 MUTATION_CHANCE_PER_STEP = 1 / 100_000  # chance per creature per step
 WEIGHT_RANGE = 4.0  # weights live in [-WEIGHT_RANGE, WEIGHT_RANGE]
-COLOR_DRIFT = 12  # how much a child's color can drift from its parents' average
+COLOR_DRIFT = 4  # how much a child's color can drift from its parent's
 
 SCREEN_SIZE = SCREEN_WIDTH, SCREEN_HEIGHT = 1080, 800
 COLOR_BLACK = 0, 0, 0
