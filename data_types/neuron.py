@@ -2,24 +2,21 @@ from data_types.neuron_role import NeuronRole
 
 
 class Neuron(object):
-    # Types:
-    # 0=age, 1=x_coord, 2=y_coord,
-    # 3=dist_to_west, 4=dist_to_east, 5=dist_to_north, 6=dist_to_south
-    # 7,8,9= internal neuron
-    # 10=moveWest, 11=moveNorth, 12=moveEast, 13=moveSouth
-    # 14=moveLeft, 15=moveForward, 16=moveRight, 17=moveBackward
-    # 18=moveRandom, 19=nothing
-    # 20=turnLeft, 21=turnRight
-    # (not active) 22=kill
+    """A node in a creature's brain.
+
+    Input neurons read a sensor every step, internal neurons keep their value
+    between steps (a tiny bit of memory), output neurons trigger an action.
+    """
 
     def __init__(self, role: NeuronRole, creature):
         self.role = role
         self.creature = creature
 
-        self.temp_value = 0
-        self.value = 0
+        self.temp_value = 0.0
+        self.value = 0.0
 
-    def get_value(self) -> float:
+    def sense(self) -> float:
+        """Read this neuron's sensor (input neurons only) into value."""
         self.value = self.role.read_value(self.creature)
         return self.value
 

@@ -1,3 +1,5 @@
+import math
+import random
 from enum import Enum
 from data_types.enums import Direction, Turn
 import data_types.constants as constants
@@ -12,6 +14,9 @@ class NeuronRole(str, Enum):
     DIST_TO_EAST = "dist_to_east"
     DIST_TO_NORTH = "dist_to_north"
     DIST_TO_SOUTH = "dist_to_south"
+    BIAS = "bias"  # always 1, lets a neuron fire without any other input
+    OSCILLATOR = "oscillator"  # slow sine wave, a sense of time passing
+    RANDOM_INPUT = "random_input"  # fresh noise every step
 
     # ===== OUTPUT =====
     MOVE_WEST = "move_west"
@@ -42,6 +47,9 @@ class NeuronRole(str, Enum):
             NeuronRole.DIST_TO_EAST,
             NeuronRole.DIST_TO_NORTH,
             NeuronRole.DIST_TO_SOUTH,
+            NeuronRole.BIAS,
+            NeuronRole.OSCILLATOR,
+            NeuronRole.RANDOM_INPUT,
         }
 
     @property
@@ -92,6 +100,12 @@ class NeuronRole(str, Enum):
                     creature.distance_to_direction(Direction.SOUTH)
                     / constants.GRID_SIZE
                 )
+            case NeuronRole.BIAS:
+                return 1.0
+            case NeuronRole.OSCILLATOR:
+                return math.sin(creature.get_age() * 2 * math.pi / 40)
+            case NeuronRole.RANDOM_INPUT:
+                return random.random()
             case _:
                 return 0.0
 

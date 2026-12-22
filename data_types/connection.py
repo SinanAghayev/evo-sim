@@ -1,6 +1,6 @@
 import random
+import data_types.constants as constants
 from data_types.neuron import Neuron
-from data_types.neuron_role import NeuronRole
 
 
 class Connection(object):
@@ -11,33 +11,28 @@ class Connection(object):
         self.weight = weight
         self.creature = creature
 
-    def mutate(self):
-        rnd = random.randint(0, 10)
-        if rnd == 0:
-            print("Mutating source neuron")
-            self.source.set_role(random.choice(list(NeuronRole)))
-        elif rnd == 1:
-            print("Mutating target neuron")
-            self.target.set_role(random.choice(list(NeuronRole)))
-        elif rnd == 2:
-            print("Mutating weight")
-            self.weight = (random.random() - 0.5) * 8
+    def mutate_weight(self, verbose: bool = False):
+        if random.random() < 0.25:
+            if verbose:
+                print("Mutating weight")
+            self.weight = random_weight()
         else:
-            print("Mutating weight slightly")
+            if verbose:
+                print("Mutating weight slightly")
             self.weight += (random.random() - 0.5) / 5
-        self.weight = max(-4, min(4, self.weight))
+        self.weight = max(-constants.WEIGHT_RANGE, min(constants.WEIGHT_RANGE, self.weight))
 
     def __str__(self):
-        return f"{self.source.role} -> {self.weight} -> {self.target.role}"
+        return f"{self.source.role} -> {self.weight:.2f} -> {self.target.role}"
 
-    # Getter and setter for from_n
+    # Getter and setter for source
     def get_source(self):
         return self.source
 
     def set_source(self, value):
         self.source = value
 
-    # Getter and setter for to_n
+    # Getter and setter for target
     def get_target(self):
         return self.target
 
@@ -57,3 +52,7 @@ class Connection(object):
 
     def set_creature(self, value):
         self.creature = value
+
+
+def random_weight() -> float:
+    return (random.random() * 2 - 1) * constants.WEIGHT_RANGE

@@ -9,14 +9,16 @@ class Creature(object):
 
     def __init__(
         self,
-        color: tuple[int, int, int] = (0, 0, 0),
+        color: tuple[int, int, int] | None = None,
         x: int = 0,
         y: int = 0,
         ID: int = 0,
         create_new_brain: bool = True,
     ):
         """initialize color and x and y coordinates"""
-        self.color = color
+        # A random color for a brand new creature; children get a blend of
+        # their parents' colors (see Simulator), so lineages stay visible.
+        self.color = color if color is not None else random_color()
         self.ID = ID
 
         self.age = 0
@@ -31,24 +33,27 @@ class Creature(object):
         if create_new_brain:
             self.brain.generate_brain()
 
-        self.color = (
-            random.randint(0, 255),
-            random.randint(0, 255),
-            random.randint(0, 255),
-        )
-
     def distance_to_direction(self, direction):
         if direction == Direction.WEST:
             return self.x
         if direction == Direction.NORTH:
             return self.y
         if direction == Direction.EAST:
-            return constants.pg_size - self.x
+            return constants.GRID_SIZE - 1 - self.x
         if direction == Direction.SOUTH:
-            return constants.pg_size - self.y
+            return constants.GRID_SIZE - 1 - self.y
+        return 0
+
+    def reset_for_new_generation(self):
+        self.age = 0
+        self.will_move = False
+        self.facing_direction = random.choice(list(Direction))
+        for neuron in self.brain.all_neurons.values():
+            neuron.set_value(0.0)
+            neuron.set_temp_value(0.0)
 
     def choose_move_direction(self, command):
-        if command in list(Direction):
+        if isinstance(command, Direction):
             self.facing_direction = command
 
         elif command == Turn.LEFT:
@@ -103,3 +108,11 @@ class Creature(object):
 
     def set_will_move(self, value):
         self.will_move = value
+
+
+def random_color() -> tuple[int, int, int]:
+    return (
+        random.randint(0, 220),
+        random.randint(0, 220),
+        random.randint(0, 220),
+    )

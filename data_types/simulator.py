@@ -1,33 +1,41 @@
 import random
-import networkx as nx
-import matplotlib.pyplot as plt
-
 
 import data_types.constants as constants
 import data_types.config as config
-from utils.ui_utils import draw_to_screen
 
 from data_types.creature import Creature
 from data_types.enums import Direction
 
 
 class Simulator:
+    """Runs the world. Knows nothing about pygame.
 
-    def __init__(self):
+    Pass a renderer (any object with draw_cell(x, y, color)) to see it on
+    screen, or leave it as None to run headless (fast, for experiments and
+    for rendering videos).
+    """
+
+    def __init__(self, renderer=None, seed: int | None = None):
+        if seed is not None:
+            random.seed(seed)
+        self.renderer = renderer
         self.grid = [
-            [0 for i in range(constants.GRID_SIZE)] for _ in range(constants.GRID_SIZE)
+            [constants.EMPTY for _ in range(constants.GRID_SIZE)]
+            for _ in range(constants.GRID_SIZE)
         ]
         self.creatures: list[Creature] = []
-        self.survivors = []
-        self.empty_squares = [
-            (i, j)
-            for i in range(constants.GRID_SIZE)
-            for j in range(constants.GRID_SIZE)
-        ]
+        self.survivors: list[Creature] = []
+        self.empty_squares: list[tuple[int, int]] = []
+        self.refresh_empty_squares()
         self.previous_survivor_count = 0
         self.t = 0
         self.gen = 1
+        # survival rate (0..1) of every finished generation
+        self.history: list[float] = []
 
+    # ------------------------------------------------------------------
+    # Generation lifecycle
+    # ------------------------------------------------------------------
     def prepare_new_generation(self):
         self.erase()
         self.create()
@@ -51,58 +59,65 @@ class Simulator:
 
         self.t += 1
 
+    def run_generation(self, on_step=None):
+        """Run one full generation (MAX_MOVES steps) and breed the next one."""
+        while self.t < constants.MAX_MOVES:
+            self.step()
+            if on_step is not None:
+                on_step(self)
+        self.prepare_new_generation()
+
+    def refresh_empty_squares(self):
+        self.empty_squares = [
+            (x, y)
+            for x in range(constants.GRID_SIZE)
+            for y in range(constants.GRID_SIZE)
+            if self.grid[y][x] == constants.EMPTY
+        ]
+        random.shuffle(self.empty_squares)
+
     def get_random_coord(self):
-        rnd = random.randint(0, len(self.empty_squares) - 1)
-        x, y = self.empty_squares[rnd]
-        self.empty_squares.pop(rnd)
-        return x, y
+        # empty_squares is shuffled, so popping from the end is random and O(1)
+        return self.empty_squares.pop()
 
     def create(self):
         self.creatures = []
         ID = 0
 
-        if len(self.survivors) != 0:
-            for survivor in self.survivors:
-                past_x, past_y = survivor.x, survivor.y
-                survivor.x, survivor.y = self.get_random_coord()
-                self.change_position(
-                    past_x, past_y, survivor.x, survivor.y, survivor.color
-                )
-                self.creatures.append(survivor)
+        # Survivors live on, at a new random spot.
+        for survivor in self.survivors:
+            survivor.x, survivor.y = self.get_random_coord()
+            survivor.reset_for_new_generation()
+            self.create_creature(survivor)
 
-            for creature_index in range(constants.CREATURE_COUNT):
-                if len(self.creatures) >= constants.CREATURE_COUNT:
-                    break
-                if len(self.survivors) < 2:
-                    break
-
+        # Children: half of the connections from each of two random survivors.
+        if len(self.survivors) >= 2:
+            while len(self.creatures) < constants.CREATURE_COUNT:
+                parent_1, parent_2 = random.sample(self.survivors, 2)
                 x, y = self.get_random_coord()
-                creature = Creature(x=x, y=y, ID=ID, create_new_brain=False)
+                creature = Creature(
+                    x=x,
+                    y=y,
+                    ID=ID,
+                    color=child_color(parent_1.color, parent_2.color),
+                    create_new_brain=False,
+                )
                 ID += 1
-
-                creature_1 = self.survivors[random.randint(0, len(self.survivors) - 1)]
-                creature_2 = self.survivors[random.randint(0, len(self.survivors) - 1)]
-                connections = []
-
-                if creature_index < len(self.survivors):
-                    connections = self.survivors[creature_index].get_brain().connections
-                else:
-                    connections = (
-                        creature_1.get_brain().get_random_half()
-                        + creature_2.get_brain().get_random_half()
-                    )
-
+                connections = (
+                    parent_1.get_brain().get_random_half()
+                    + parent_2.get_brain().get_random_half()
+                )
                 creature.get_brain().add_existing_connections(connections)
                 self.create_creature(creature)
 
-        if len(self.creatures) < constants.CREATURE_COUNT:
-            for _ in range(constants.CREATURE_COUNT - len(self.creatures)):
-                x, y = self.get_random_coord()
-                creature = Creature(x=x, y=y, ID=ID)
-                self.create_creature(creature)
-                ID += 1
+        # Fill up with brand new random creatures if needed.
+        while len(self.creatures) < constants.CREATURE_COUNT:
+            x, y = self.get_random_coord()
+            self.create_creature(Creature(x=x, y=y, ID=ID))
+            ID += 1
 
-        print(f"c count: {len(self.creatures)}")
+        if config.VERBOSE:
+            print(f"c count: {len(self.creatures)}")
         self.survivors = []
 
     def erase(self):
@@ -112,18 +127,16 @@ class Simulator:
             if self.surviving_rule(creature):
                 self.survivors.append(creature)
 
-        self.empty_squares = [
-            (i, j)
-            for i in range(constants.GRID_SIZE)
-            for j in range(constants.GRID_SIZE)
-        ]
-        print(f"survivors: {len(self.survivors)}")
+        self.refresh_empty_squares()
         self.previous_survivor_count = len(self.survivors)
+        self.history.append(len(self.survivors) / constants.CREATURE_COUNT)
+        if config.VERBOSE:
+            print(f"survivors: {len(self.survivors)}")
         return self.survivors
 
     def surviving_rule(self, creature: Creature) -> bool:
         # Take creature, and return true if it survives, otherwise false.
-        return 100 <= creature.x <= 150
+        return in_safe_zone(creature.x)
 
     # For radiation
     def radiation(self, t):
@@ -137,22 +150,28 @@ class Simulator:
     # Radiation
     def radiation_rule(self, creature, t) -> bool:
         # Take creature, and return true if it experiences radiation, otherwise false.
-        return (creature.x < 125 and t < constants.MAX_MOVES / 2) or (
-            creature.x > 125 and t > constants.MAX_MOVES / 2
+        half = constants.GRID_SIZE // 2
+        return (creature.x < half and t < constants.MAX_MOVES / 2) or (
+            creature.x > half and t > constants.MAX_MOVES / 2
         )
 
     # Mutation
     def mutation(self):
         for creature in self.creatures:
-            mutation_rate = random.randint(1, 100_000)
-            if mutation_rate == 1:
+            if random.random() < constants.MUTATION_CHANCE_PER_STEP:
                 creature.get_brain().mutate()
 
+    def add_wall(self, x, y):
+        if not self.check_bounds(x, y) or self.grid[y][x] != constants.EMPTY:
+            return
+        self.grid[y][x] = constants.WALL
+        if (x, y) in self.empty_squares:
+            self.empty_squares.remove((x, y))
+        self.draw(x, y, constants.COLOR_WALL)
+
     def create_barrier(self):
-        # TODO: No idea what LIMIT is, investigate
         for i in range(10, constants.GRID_SIZE - 10):
-            self.grid[i][constants.LIMIT + 5] = 1
-            draw_to_screen(i, constants.LIMIT + 5, constants.COLOR_BLACK)
+            self.add_wall(constants.LIMIT + 5, i)
 
     ############ Moving creature functions
     def move(self, creature: Creature):
@@ -175,49 +194,64 @@ class Simulator:
         creature.x = new_x
         creature.y = new_y
 
-    ############
-
     ############ Move creature visually
     def change_position(self, x1, y1, x2, y2, color):
-        self.grid[y1][x1] = 0
-        self.grid[y2][x2] = 1
+        self.grid[y1][x1] = constants.EMPTY
+        self.grid[y2][x2] = constants.CREATURE
 
-        draw_to_screen(x1, y1, constants.COLOR_BACKGROUND)
-        draw_to_screen(x2, y2, color)
+        self.draw(x1, y1, background_color(x1))
+        self.draw(x2, y2, color)
 
-    ############
+    def draw(self, x, y, color):
+        if self.renderer is not None:
+            self.renderer.draw_cell(x, y, color)
+
+    def redraw_all(self):
+        if self.renderer is None:
+            return
+        for y in range(constants.GRID_SIZE):
+            for x in range(constants.GRID_SIZE):
+                if self.grid[y][x] == constants.WALL:
+                    self.draw(x, y, constants.COLOR_WALL)
+                else:
+                    self.draw(x, y, background_color(x))
+        for creature in self.creatures:
+            self.draw(creature.x, creature.y, creature.color)
 
     ############ Creature create/delete
     def create_creature(self, creature):
-        self.grid[creature.y][creature.x] = 1
+        self.grid[creature.y][creature.x] = constants.CREATURE
         self.creatures.append(creature)
-
-        if (creature.x, creature.y) in self.empty_squares:
-            self.empty_squares.remove((creature.x, creature.y))
-
-        draw_to_screen(creature.x, creature.y, creature.color)
+        self.draw(creature.x, creature.y, creature.color)
 
     def delete_creature(self, creature):
-        self.grid[creature.y][creature.x] = 0
+        self.grid[creature.y][creature.x] = constants.EMPTY
         self.creatures.remove(creature)
-
-        draw_to_screen(creature.x, creature.y, constants.COLOR_BACKGROUND)
-
-    ############
+        self.draw(creature.x, creature.y, background_color(creature.x))
 
     ############ Grid content functions
     def check_bounds(self, x, y):
         return 0 <= x < constants.GRID_SIZE and 0 <= y < constants.GRID_SIZE
 
     def is_position_empty(self, x, y):
-        return self.grid[y][x] == 0
+        return self.grid[y][x] == constants.EMPTY
 
-    ############
+    ############ Analysis
+    def best_survivor_index(self) -> int:
+        """Index of a creature that is currently inside the safe zone (or 0)."""
+        for i, creature in enumerate(self.creatures):
+            if self.surviving_rule(creature):
+                return i
+        return 0
 
-    def show_connection_graph(self, creature_index=0):
-        # Create a graph
+    def show_connection_graph(self, creature_index=None):
+        import networkx as nx
+        import matplotlib.pyplot as plt
+
+        if creature_index is None:
+            creature_index = self.best_survivor_index()
+
         G = nx.MultiDiGraph()
-
         edges = []
         for connection in self.creatures[creature_index].brain.connections:
             edges.append(
@@ -227,13 +261,10 @@ class Simulator:
                     "{:.2f}".format(connection.weight),
                 )
             )
-
         G.add_weighted_edges_from(edges)
 
         pos = nx.circular_layout(G)
         nx.draw(G, pos, with_labels=True, font_weight="bold", arrows=True)
-        # Draw the graph
-        # nx.draw(G, with_labels=True, font_weight='bold', arrows=True)
         edge_labels = {}
         for u, v, key, data in G.edges(data=True, keys=True):
             edge_labels[(u, v, key)] = data["weight"]
@@ -241,5 +272,20 @@ class Simulator:
         nx.draw_networkx_edge_labels(
             G, pos, edge_labels={(u, v): w for (u, v, _), w in edge_labels.items()}
         )
-
         plt.show()
+
+
+def in_safe_zone(x: int) -> bool:
+    return constants.SAFE_ZONE_X_MIN <= x <= constants.SAFE_ZONE_X_MAX
+
+
+def background_color(x: int):
+    return constants.COLOR_SAFE_ZONE if in_safe_zone(x) else constants.COLOR_BACKGROUND
+
+
+def child_color(color_1, color_2):
+    drift = constants.COLOR_DRIFT
+    return tuple(
+        max(0, min(230, (a + b) // 2 + random.randint(-drift, drift)))
+        for a, b in zip(color_1, color_2)
+    )

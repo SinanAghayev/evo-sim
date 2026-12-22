@@ -1,14 +1,25 @@
 MAX_MOVES: int = 400
 GRID_SIZE: int = 250
 CREATURE_COUNT = 500
-BRAIN_COMPLEXITY = 8
+BRAIN_COMPLEXITY = 12
 LIMIT = 20
+
+# Selection: a creature survives a generation if it ends inside this x range.
+SAFE_ZONE_X_MIN, SAFE_ZONE_X_MAX = 100, 150
+
+# Mutation
+MUTATION_CHANCE_AT_BIRTH = 0.3  # chance that a newborn gets one mutated connection
+MUTATION_CHANCE_PER_STEP = 1 / 100_000  # chance per creature per step
+WEIGHT_RANGE = 4.0  # weights live in [-WEIGHT_RANGE, WEIGHT_RANGE]
+COLOR_DRIFT = 12  # how much a child's color can drift from its parents' average
 
 SCREEN_SIZE = SCREEN_WIDTH, SCREEN_HEIGHT = 1080, 800
 COLOR_BLACK = 0, 0, 0
 COLOR_GRAY = 127, 127, 127
 COLOR_WHITE = 255, 255, 255
 COLOR_BACKGROUND = COLOR_WHITE
+COLOR_SAFE_ZONE = 220, 245, 220
+COLOR_WALL = 40, 40, 40
 
 CREATURE_SIZE = 3
 
@@ -17,3 +28,6 @@ HORIZONTAL_END, VERTICAL_END = (
     GRID_SIZE * CREATURE_SIZE + HORIZONTAL_START,
     GRID_SIZE * CREATURE_SIZE + VERTICAL_START,
 )
+
+# Grid cell values
+EMPTY, CREATURE, WALL = 0, 1, 2

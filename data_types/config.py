@@ -6,3 +6,6 @@ ENABLE_RADIATION = False
 
 SHOW_VISUALS = True
 SLOW_MODE = False
+
+# Print every mutation and per-generation details to the console.
+VERBOSE = False

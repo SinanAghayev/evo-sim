@@ -2,15 +2,26 @@ import pygame
 import data_types.constants as constants
 
 
-pygame.init()
-screen = pygame.display.set_mode(constants.SCREEN_SIZE)
+class PygameRenderer:
+    """Draws grid cells onto a pygame surface."""
+
+    def __init__(self, screen):
+        self.screen = screen
+
+    def draw_cell(self, x, y, color):
+        # Surface.fill on a small rect is much faster than locking a PixelArray
+        # for every single cell.
+        self.screen.fill(
+            color,
+            (
+                constants.HORIZONTAL_START + x * constants.CREATURE_SIZE,
+                constants.VERTICAL_START + y * constants.CREATURE_SIZE,
+                constants.CREATURE_SIZE,
+                constants.CREATURE_SIZE,
+            ),
+        )
 
 
-def draw_to_screen(x, y, color):
-    px = pygame.PixelArray(screen)  # Create px only when needed
-    tempx = constants.HORIZONTAL_START + x * constants.CREATURE_SIZE
-    tempy = constants.VERTICAL_START + y * constants.CREATURE_SIZE
-    px[
-        tempx : tempx + constants.CREATURE_SIZE, tempy : tempy + constants.CREATURE_SIZE
-    ] = color
-    del px  # Unlock screen after modifying pixels
+def init_screen():
+    pygame.init()
+    return pygame.display.set_mode(constants.SCREEN_SIZE)

@@ -1,12 +1,26 @@
-import random, math, sys
+import random, math
 import data_types.constants as constants
+import data_types.config as config
 
 from data_types.neuron_role import NeuronRole
 from data_types.neuron import Neuron
-from data_types.connection import Connection
+from data_types.connection import Connection, random_weight
+
+
+SOURCE_ROLES = [n for n in NeuronRole if n.is_input or n.is_internal]
+TARGET_ROLES = [n for n in NeuronRole if n.is_output or n.is_internal]
 
 
 class Brain(object):
+    """A small neural network made of weighted connections (the "genome").
+
+    Each step:
+      1. input neurons read their sensors,
+      2. inputs and internal neurons (using last step's values, so internals act
+         as memory) send weighted signals forward,
+      3. internal and output neurons squash their sum with tanh,
+      4. the strongest positive output neuron fires its action.
+    """
 
     connections: list[Connection]
     all_neurons: dict[NeuronRole, Neuron]
@@ -17,158 +31,112 @@ class Brain(object):
         self.connections = []
         self.all_neurons = {}
 
+    def get_neuron(self, role: NeuronRole) -> Neuron:
+        neuron = self.all_neurons.get(role)
+        if neuron is None:
+            neuron = Neuron(role, self.creature)
+            self.all_neurons[role] = neuron
+        return neuron
+
     def generate_brain(self):
         self.connections = []
+        self.all_neurons = {}
         for _ in range(constants.BRAIN_COMPLEXITY):
             self.create_new_connection()
 
     def create_new_connection(self):
-        # Create or get source neuron
-        neuron_role = random.choice(
-            [n for n in NeuronRole if n.is_input or n.is_internal]
+        source_neuron = self.get_neuron(random.choice(SOURCE_ROLES))
+        target_neuron = self.get_neuron(random.choice(TARGET_ROLES))
+        connection = Connection(
+            source_neuron, target_neuron, random_weight(), self.creature
         )
-        if neuron_role in self.all_neurons:
-            source_neuron = self.all_neurons.get(neuron_role)
-        else:
-            source_neuron = Neuron(neuron_role, self.creature)
-            self.all_neurons[neuron_role] = source_neuron
-
-        # Create or get target neuron
-        neuron_role = random.choice(
-            [n for n in NeuronRole if n.is_output or n.is_internal]
-        )
-        if neuron_role in self.all_neurons:
-            target_neuron = self.all_neurons.get(neuron_role)
-        else:
-            target_neuron = Neuron(neuron_role, self.creature)
-            self.all_neurons[neuron_role] = target_neuron
-
-        weight = (random.random() - 0.5) * 8
-
-        # Create connection
-        connection = Connection(source_neuron, target_neuron, weight, self.creature)
-
         self.connections.append(connection)
 
     # This function is for "reproduction" purposes.
     def add_existing_connections(self, connections: list[Connection]):
         self.connections = []
+        self.all_neurons = {}
 
         for connection in connections:
-            source_role = connection.get_source().get_role()
-            if source_role not in self.all_neurons:
-                self.all_neurons[source_role] = Neuron(source_role, self.creature)
-
-            target_role = connection.get_target().get_role()
-            if target_role not in self.all_neurons:
-                self.all_neurons[target_role] = Neuron(target_role, self.creature)
-
             new_connection = Connection(
-                self.all_neurons[source_role],
-                self.all_neurons[target_role],
+                self.get_neuron(connection.get_source().get_role()),
+                self.get_neuron(connection.get_target().get_role()),
                 connection.weight,
                 self.creature,
             )
             self.connections.append(new_connection)
 
-        if random.random() < 0.001:
-            print("Mutating while creating brain")
+        if random.random() < constants.MUTATION_CHANCE_AT_BIRTH:
             self.mutate()
 
-    """
-    def addExistingConnectionsFromFile(self, connections):
-        # TODO - Not corrected, need to have a look if this will be used
-        self.connections = []
-
-        for c in connections:
-            fromType = c.get_from_n()
-            if not self.allNeurons.__contains__(fromType):
-                self.allNeurons[fromType] = Neuron(False, fromType, self.creature)
-
-            toType = c.get_to_n()
-            if not self.allNeurons.__contains__(toType):
-                self.allNeurons[toType] = Neuron(True, toType, self.creature)
-
-            connection = Connection(
-                self.allNeurons[fromType],
-                self.allNeurons[toType],
-                c.weight,
-                self.creature,
-            )
-            self.connections.append(connection)
-    """
-
     def evaluate_connections(self):
-        # Evaluate input neurons
-        for connection in self.connections:
-            if not connection.get_source().get_role().is_input:
-                continue
-
-            target_previous_value = connection.get_target().get_temp_value()
-            evaluated_value = (
-                connection.get_source().get_value() * connection.get_weight()
-            )
-
-            connection.get_target().set_temp_value(
-                target_previous_value + evaluated_value
-            )
-
-        # Evaluate internal neurons
-        for connection in self.connections:
-            if not connection.get_source().get_role().is_internal:
-                continue
-
-            internal_input = connection.source.get_temp_value()
-            connection.get_source().set_temp_value(activation(internal_input))
-
-            target_previous_value = connection.get_target().get_temp_value()
-            evaluated_value = (
-                connection.get_source().get_temp_value() * connection.get_weight()
-            )
-
-            connection.get_target().set_temp_value(
-                target_previous_value + evaluated_value
-            )
-
-        # Reset temp_values of all neurons for future use.
+        # 1. Sensors
         for neuron in self.all_neurons.values():
-            neuron.set_value(activation(neuron.get_temp_value()))
-            neuron.set_temp_value(0)
+            if neuron.get_role().is_input:
+                neuron.sense()
+            neuron.set_temp_value(0.0)
 
+        # 2. Forward pass. Internal sources use the value from the previous
+        # step, so loops between internal neurons are well defined.
+        for connection in self.connections:
+            source = connection.get_source()
+            target = connection.get_target()
+            target.set_temp_value(
+                target.get_temp_value() + source.get_value() * connection.get_weight()
+            )
+
+        # 3. Squash internal and output neurons
+        for neuron in self.all_neurons.values():
+            if not neuron.get_role().is_input:
+                neuron.set_value(activation(neuron.get_temp_value()))
+
+        # 4. Act
         self.activate_neurons()
 
     def activate_neurons(self):
-        max_value = -1
+        max_value = 0.0
         max_neuron = None
         for neuron in self.all_neurons.values():
             if neuron.get_role().is_output and neuron.get_value() > max_value:
                 max_value = neuron.get_value()
                 max_neuron = neuron
 
-        if max_value < 0:
-            return
-
-        max_neuron.activate()
+        if max_neuron is not None:
+            max_neuron.activate()
 
     def mutate(self):
-        if random.random() < 0.7:
-            self.mutate_partially()
+        if not self.connections:
             return
-
-        print("Mutating whole connection")
-        rnd = random.randint(0, len(self.connections) - 1)
-        self.connections.remove(self.connections[rnd])
-        self.create_new_connection()
-
-    def mutate_partially(self):
-        connection_count = len(self.connections)
-        if connection_count == 0:
-            return
-        elif connection_count == 1:
-            rnd = 0
+        connection = random.choice(self.connections)
+        rnd = random.random()
+        if rnd < 0.1:
+            # Rewire the source end to another valid source neuron
+            if config.VERBOSE:
+                print("Mutating source neuron")
+            connection.set_source(self.get_neuron(random.choice(SOURCE_ROLES)))
+        elif rnd < 0.2:
+            # Rewire the target end to another valid target neuron
+            if config.VERBOSE:
+                print("Mutating target neuron")
+            connection.set_target(self.get_neuron(random.choice(TARGET_ROLES)))
+        elif rnd < 0.3:
+            # Replace the whole connection
+            if config.VERBOSE:
+                print("Mutating whole connection")
+            self.connections.remove(connection)
+            self.create_new_connection()
         else:
-            rnd = random.randint(0, len(self.connections) - 1)
-        self.connections[rnd].mutate()
+            connection.mutate_weight(config.VERBOSE)
+        self.prune_unused_neurons()
+
+    def prune_unused_neurons(self):
+        used = set()
+        for connection in self.connections:
+            used.add(connection.get_source().get_role())
+            used.add(connection.get_target().get_role())
+        for role in list(self.all_neurons):
+            if role not in used:
+                del self.all_neurons[role]
 
     def get_random_half(self):
         n = len(self.connections)
@@ -178,11 +146,9 @@ class Brain(object):
     def __str__(self):
         temp = ""
         for c in self.connections:
-            temp += f"{c.get_source().get_role()}, {c.get_weight()}, {c.get_target().get_role()}\n"
+            temp += f"{c.get_source().get_role()}, {c.get_weight():.2f}, {c.get_target().get_role()}\n"
         return temp
 
 
 def activation(x):
     return math.tanh(x)
-    return max(0, x)
-    return 1 / (1 + math.exp(-x))
