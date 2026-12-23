@@ -5,6 +5,7 @@ import data_types.config as config
 
 from data_types.creature import Creature
 from data_types.enums import Direction
+from data_types.challenges import Challenge, get_challenge
 
 
 class Simulator:
@@ -15,14 +16,28 @@ class Simulator:
     for rendering videos).
     """
 
-    def __init__(self, renderer=None, seed: int | None = None):
+    def __init__(
+        self,
+        renderer=None,
+        seed: int | None = None,
+        challenge: Challenge | str = "center_strip",
+    ):
         if seed is not None:
             random.seed(seed)
         self.renderer = renderer
+        self.challenge = (
+            get_challenge(challenge) if isinstance(challenge, str) else challenge
+        )
         self.grid = [
             [constants.EMPTY for _ in range(constants.GRID_SIZE)]
             for _ in range(constants.GRID_SIZE)
         ]
+        for x, y in self.challenge.walls():
+            self.grid[y][x] = constants.WALL
+        self._mask_gen = None
+        self._mask = None
+        # creatures killed during the current generation (danger areas)
+        self.deaths = 0
         self.creatures: list[Creature] = []
         self.survivors: list[Creature] = []
         self.empty_squares: list[tuple[int, int]] = []
@@ -42,6 +57,8 @@ class Simulator:
 
         self.t = 0
         self.gen += 1
+        self.deaths = 0
+        self.redraw_all()
 
     def step(self):
         for creature in self.creatures:
@@ -54,8 +71,8 @@ class Simulator:
         if config.ENABLE_MUTATION:
             self.mutation()
 
-        if config.ENABLE_RADIATION:
-            self.radiation(self.t)
+        if self.challenge.danger is not None:
+            self.apply_danger()
 
         self.t += 1
 
@@ -136,23 +153,30 @@ class Simulator:
 
     def surviving_rule(self, creature: Creature) -> bool:
         # Take creature, and return true if it survives, otherwise false.
-        return in_safe_zone(creature.x)
+        return self.challenge.survives(creature, self.gen)
 
-    # For radiation
-    def radiation(self, t):
+    def apply_danger(self):
+        """Creatures standing in a deadly area may die this step."""
+        danger = self.challenge.danger
+        chance = self.challenge.danger_kill_chance
         for creature in self.creatures.copy():
-            i = random.randint(1, 1000)
-            if i != 1:
-                continue
-            if self.radiation_rule(creature, t):
+            if danger(creature.x, creature.y, self.gen, self.t) and random.random() < chance:
                 self.delete_creature(creature)
+                self.deaths += 1
 
-    # Radiation
-    def radiation_rule(self, creature, t) -> bool:
-        # Take creature, and return true if it experiences radiation, otherwise false.
-        half = constants.GRID_SIZE // 2
-        return (creature.x < half and t < constants.MAX_MOVES / 2) or (
-            creature.x > half and t > constants.MAX_MOVES / 2
+    def safe_mask(self):
+        if self._mask_gen != self.gen:
+            self._mask = self.challenge.safe_mask(self.gen)
+            self._mask_gen = self.gen
+        return self._mask
+
+    def background_color(self, x, y):
+        if self.renderer is None:
+            return constants.COLOR_BACKGROUND
+        return (
+            constants.COLOR_SAFE_ZONE
+            if self.safe_mask()[y][x]
+            else constants.COLOR_BACKGROUND
         )
 
     # Mutation
@@ -199,7 +223,7 @@ class Simulator:
         self.grid[y1][x1] = constants.EMPTY
         self.grid[y2][x2] = constants.CREATURE
 
-        self.draw(x1, y1, background_color(x1))
+        self.draw(x1, y1, self.background_color(x1, y1))
         self.draw(x2, y2, color)
 
     def draw(self, x, y, color):
@@ -214,12 +238,13 @@ class Simulator:
                 if self.grid[y][x] == constants.WALL:
                     self.draw(x, y, constants.COLOR_WALL)
                 else:
-                    self.draw(x, y, background_color(x))
+                    self.draw(x, y, self.background_color(x, y))
         for creature in self.creatures:
             self.draw(creature.x, creature.y, creature.color)
 
     ############ Creature create/delete
     def create_creature(self, creature):
+        creature.world = self
         self.grid[creature.y][creature.x] = constants.CREATURE
         self.creatures.append(creature)
         self.draw(creature.x, creature.y, creature.color)
@@ -227,7 +252,7 @@ class Simulator:
     def delete_creature(self, creature):
         self.grid[creature.y][creature.x] = constants.EMPTY
         self.creatures.remove(creature)
-        self.draw(creature.x, creature.y, background_color(creature.x))
+        self.draw(creature.x, creature.y, self.background_color(creature.x, creature.y))
 
     ############ Grid content functions
     def check_bounds(self, x, y):
@@ -235,6 +260,18 @@ class Simulator:
 
     def is_position_empty(self, x, y):
         return self.grid[y][x] == constants.EMPTY
+
+    def is_blocked(self, x, y):
+        return not self.check_bounds(x, y) or self.grid[y][x] != constants.EMPTY
+
+    def crowd_around(self, x, y) -> float:
+        """Fraction of the 8 neighbouring cells that hold a creature."""
+        count = 0
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if (dx or dy) and self.check_bounds(x + dx, y + dy):
+                    count += self.grid[y + dy][x + dx] == constants.CREATURE
+        return count / 8
 
     ############ Analysis
     def best_survivor_index(self) -> int:
@@ -273,14 +310,6 @@ class Simulator:
             G, pos, edge_labels={(u, v): w for (u, v, _), w in edge_labels.items()}
         )
         plt.show()
-
-
-def in_safe_zone(x: int) -> bool:
-    return constants.SAFE_ZONE_X_MIN <= x <= constants.SAFE_ZONE_X_MAX
-
-
-def background_color(x: int):
-    return constants.COLOR_SAFE_ZONE if in_safe_zone(x) else constants.COLOR_BACKGROUND
 
 
 def child_color(color_1, color_2):

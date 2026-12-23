@@ -17,6 +17,8 @@ class NeuronRole(str, Enum):
     BIAS = "bias"  # always 1, lets a neuron fire without any other input
     OSCILLATOR = "oscillator"  # slow sine wave, a sense of time passing
     RANDOM_INPUT = "random_input"  # fresh noise every step
+    BLOCKED_FORWARD = "blocked_forward"  # 1 if the cell ahead is a wall, edge or creature
+    CROWD = "crowd"  # how many of the 8 neighbouring cells are taken
 
     # ===== OUTPUT =====
     MOVE_WEST = "move_west"
@@ -50,6 +52,8 @@ class NeuronRole(str, Enum):
             NeuronRole.BIAS,
             NeuronRole.OSCILLATOR,
             NeuronRole.RANDOM_INPUT,
+            NeuronRole.BLOCKED_FORWARD,
+            NeuronRole.CROWD,
         }
 
     @property
@@ -106,6 +110,15 @@ class NeuronRole(str, Enum):
                 return math.sin(creature.get_age() * 2 * math.pi / 40)
             case NeuronRole.RANDOM_INPUT:
                 return random.random()
+            case NeuronRole.BLOCKED_FORWARD:
+                world = getattr(creature, "world", None)
+                if world is None:
+                    return 0.0
+                dx, dy = creature.facing_direction.delta()
+                return 1.0 if world.is_blocked(creature.x + dx, creature.y + dy) else 0.0
+            case NeuronRole.CROWD:
+                world = getattr(creature, "world", None)
+                return world.crowd_around(creature.x, creature.y) if world else 0.0
             case _:
                 return 0.0
 
